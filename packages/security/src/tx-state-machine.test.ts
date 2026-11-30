@@ -4,6 +4,8 @@ import {
   initialTxFlow,
   resetTxFlow,
   buildTxFlow,
+  beginSimulation,
+  completeSimulation,
   requestSignature,
   onSigned,
   onTxError,
@@ -11,6 +13,7 @@ import {
   isTerminalTxFlow,
   type TxFlow,
 } from './tx-state-machine';
+import type { SimulationSummary } from './tx-simulation';
 
 const RECIPIENT = '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed';
 const CHAIN = 11155111;
@@ -104,6 +107,56 @@ describe('tx state machine — mis-ordered calls are no-ops (no guard can be ski
   it('cannot take a receipt before the tx is pending', () => {
     const awaiting = requestSignature(previewing(), CHAIN);
     expect(onReceipt(awaiting, 'confirmed')).toBe(awaiting);
+  });
+});
+
+describe('simulating step — advisory pre-flight (design §4.6/§9)', () => {
+  const PASSED: SimulationSummary = {
+    status: 'passed',
+    label: 'Simulation passed',
+    detail: 'advisory',
+    wouldRevert: false,
+  };
+  const REVERT: SimulationSummary = {
+    status: 'revert',
+    label: 'Revert detected',
+    detail: 'would revert',
+    wouldRevert: true,
+  };
+  const prev = () => buildTxFlow({ kind: 'native', to: RECIPIENT, amount: 1n, chainId: CHAIN });
+
+  it('previewing → simulating → previewing(+simulation)', () => {
+    const simulating = beginSimulation(prev());
+    expect(simulating.status).toBe('simulating');
+    const done = completeSimulation(simulating, PASSED);
+    expect(done.status).toBe('previewing');
+    expect(done.simulation).toEqual(PASSED);
+  });
+
+  it('a signature cannot be requested while simulating (no sign mid-pre-flight)', () => {
+    const simulating = beginSimulation(prev());
+    expect(requestSignature(simulating, CHAIN)).toBe(simulating);
+  });
+
+  it('beginSimulation and completeSimulation are no-ops from the wrong state', () => {
+    expect(beginSimulation(initialTxFlow)).toBe(initialTxFlow);
+    const p = prev();
+    expect(completeSimulation(p, PASSED)).toBe(p); // not simulating → unchanged
+  });
+
+  it('the advisory result is carried through to awaiting-signature and pending', () => {
+    const done = completeSimulation(beginSimulation(prev()), PASSED);
+    const awaiting = requestSignature(done, CHAIN);
+    expect(awaiting.status).toBe('awaiting-signature');
+    expect(awaiting.simulation).toEqual(PASSED);
+    expect(onSigned(awaiting, HASH).simulation).toEqual(PASSED);
+  });
+
+  it('a revert verdict is advisory — it does NOT hard-block the signature request (wallet is authority)', () => {
+    const done = completeSimulation(beginSimulation(prev()), REVERT);
+    const awaiting = requestSignature(done, CHAIN);
+    expect(awaiting.status).toBe('awaiting-signature');
+    expect(awaiting.simulation?.wouldRevert).toBe(true);
   });
 });
 

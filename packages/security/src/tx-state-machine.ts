@@ -23,6 +23,7 @@
 import type { TxErrorKind, TxRequest, TxState } from '@omikami/types';
 import type { BuildSendParams, DecodedSend } from './tx-build';
 import { buildVerifiedSend, checkTransactionNetwork, classifyTxError } from './tx-flow';
+import type { SimulationSummary } from './tx-simulation';
 
 export interface TxFlow {
   readonly status: TxState;
@@ -34,6 +35,8 @@ export interface TxFlow {
   readonly error?: TxErrorKind;
   /** The broadcast transaction hash, once the wallet returns one. */
   readonly hash?: `0x${string}`;
+  /** The advisory read-only pre-flight result, once simulated (design §4.6). */
+  readonly simulation?: SimulationSummary;
 }
 
 export const initialTxFlow: TxFlow = { status: 'idle' };
@@ -58,11 +61,36 @@ export function buildTxFlow(params: BuildSendParams): TxFlow {
 }
 
 /**
+ * `previewing` → `simulating`: start the OPTIONAL, advisory read-only pre-flight
+ * (design §4.6, §9). The caller runs the simulation off to the side and feeds
+ * the result back via {@link completeSimulation}. While `simulating`, a
+ * signature cannot be requested (requestSignature only fires from `previewing`),
+ * so the user can never sign in the middle of a pending pre-flight.
+ */
+export function beginSimulation(flow: TxFlow): TxFlow {
+  if (flow.status !== 'previewing' || !flow.request) return flow;
+  return { ...flow, status: 'simulating' };
+}
+
+/**
+ * `simulating` → `previewing`, attaching the advisory simulation result. The
+ * verdict is informational: the wallet is the final authority (design §4.6), so
+ * it is surfaced to the user but does NOT by itself block requesting a
+ * signature — a loud warning on a `revert` verdict is the UI's job, not a hard
+ * gate here. The hard gate remains the wrong-network check below.
+ */
+export function completeSimulation(flow: TxFlow, simulation: SimulationSummary): TxFlow {
+  if (flow.status !== 'simulating') return flow;
+  return { ...flow, status: 'previewing', simulation };
+}
+
+/**
  * `previewing` → `awaiting-signature`, but ONLY when the wallet is on the exact
  * chain the request targets (wrong-network gate, threat P5). A different or
  * unknown chain lands on `failed` with `wrong-network`; the app never switches
  * the network itself. Entering `awaiting-signature` is the signal the boundary
- * layer may now ask the wallet to sign.
+ * layer may now ask the wallet to sign. Simulating must have finished first —
+ * a signature cannot be requested while a pre-flight is in flight.
  */
 export function requestSignature(flow: TxFlow, walletChainId: number | undefined): TxFlow {
   if (flow.status !== 'previewing' || !flow.request) return flow;
