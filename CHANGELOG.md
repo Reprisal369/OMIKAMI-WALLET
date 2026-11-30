@@ -15,6 +15,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- **STATUS: REVIEW — simulation wired into the transaction lifecycle
+  (`tx-state-machine`; no transactions enabled).** Added an explicit, optional
+  `simulating` step to the pure state machine (design §9):
+  `previewing → simulating → previewing (+ advisory result)`. A signature cannot
+  be requested while a pre-flight is in flight (`requestSignature` only fires
+  from `previewing`), so the user can never sign mid-simulation. The verdict is
+  advisory and carried forward to `awaiting-signature` / `pending`; a `revert`
+  result is surfaced loudly by the UI but does NOT hard-block — the wallet is the
+  final authority (§4.6), and the hard gate stays the wrong-network check (P5).
+  New unit tests; `transactionsEnabled` stays false.
 - **STATUS: REVIEW — Phase 2 read-only transaction simulation (`@omikami/security`
   `tx-simulation`; no transactions enabled).** A pre-flight engine that runs a
   read-only gas-estimation / `eth_call`-style check over the approved RPC to
