@@ -15,6 +15,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- **STATUS: REVIEW — pure ERC-20 approve/revoke construction (`@omikami/security`
+  `tx-approve`, Stage 2.2; no transactions enabled).** `buildApproveTx` /
+  `buildRevokeTx` build the immutable `approve(spender, amount)` request (revoke =
+  `approve(spender, 0)` — the highest-value user protection, wiring onto the
+  read-only allowance dashboard); `decodeApproveTx` reads it back from its own
+  bytes and refuses non-`approve`/garbage/native-value calldata (P2);
+  `assertApproveShownEqualsSigned` is the P3 guarantee; `classifyApproveRisk`
+  never says "safe" — revoke is protective, **unlimited is the loudest warning**,
+  exact-amount to a verified spender is the lowest shown. Reuses the existing
+  `isUnlimitedAllowance` threshold. Pure, no wallet APIs; new unit tests.
+  `transactionsEnabled` stays false.
 - **Dependency security patch (2 advisories → 0) + external-review package
   refreshed (STATUS: REVIEW; no functionality change).** Patched a fresh critical
   `cross-spawn` (dev-only, via eslint) and high `ws` (via viem) through pnpm
