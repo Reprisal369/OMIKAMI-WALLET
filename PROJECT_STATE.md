@@ -1,6 +1,74 @@
 # OMIKAMI WALLET — PROJECT_STATE.md
 
-Last updated: 2026-11-26 (session 15: Phase 2 transaction MODULE built in-code but GATED OFF; pre-connection security verification; GO/NO-GO for an isolated dev branch)
+Last updated: 2026-12-02 (session 16: read-only SIMULATION engine + state-machine simulating-step merged; approve/revoke built then REMOVED on send-first discipline; dependency patches; EXTERNAL-REVIEWER package prepared)
+
+## Session 16 — READ-ONLY SIMULATION + REVIEWER PACKAGE; APPROVE/REVOKE REMOVED (2026-12-02)
+
+Still strictly read-only, still gated OFF. This session added the advisory
+read-only pre-flight, tightened scope back to send-only, patched fresh
+dependency advisories, and prepared the package for a REAL external reviewer.
+Nothing deployed, published, tagged, or enabled; no wallet hook connected.
+
+### What changed since session 15 (all code-only, gated OFF)
+- **Pure simulation engine** `packages/security/src/tx-simulation.ts` (merged) —
+  `simulateSend` runs an injected read-only `estimateGas` ONLY; classifies the
+  outcome into `passed|warning|revert|unverified|unavailable`; `classifyRpcError`
+  maps provider errors without leaking raw payloads. **Fails closed; never says
+  "safe"** (design §4.6). No balance-delta, no contract call, no signing.
+- **State machine gained a `simulating` step** (`tx-state-machine.ts`):
+  `beginSimulation` (previewing→simulating) and `completeSimulation`
+  (simulating→previewing + attached advisory result). A signature CANNOT be
+  requested while `simulating` (requestSignature only fires from `previewing`),
+  so a user can never sign mid-preflight. Verdict is advisory, not a hard gate —
+  the hard gate is still the wrong-network (P5) check.
+- **UI** `SendPreviewPanel` wires the simulation read-only via
+  `usePublicClient(...).estimateGas` in a cancel-guarded effect and shows the
+  verdict badge. **No new inputs, no send control** — display-only, as before.
+- **Approve/revoke was BUILT then REMOVED this session.** `tx-approve.ts` +
+  tests were written, then deleted at owner direction ("dit hoort niet in het
+  systeem te zitten") — correct per the send-first scope (design §8 first write
+  release = send-only; approve/revoke = Stage 2.2, AFTER send). The `index.ts`
+  export and the CHANGELOG bullet were reverted; the physical files are gone.
+- **Dependency advisories patched** → `pnpm audit` back to **0**. Overrides now
+  include `cross-spawn >=7.1.0` (critical, via eslint), `ws >=8.23.0` (high, via
+  viem), `vite 8.3.5`, `minimatch >=11.0.1` alongside the earlier set. next on
+  16.4.6. Version string **0.5.8** (still UNTAGGED — same hygiene gap as s15).
+
+### External-reviewer package (prepared, NOT yet sent)
+- `docs/reviews/REVIEWER_HANDOFF.md` rewritten into a real reviewer package:
+  STATUS: REVIEW / not-audited banner; review base = latest `main` (v0.5.5
+  preserved as the immutable read-only candidate, v0.5.7 latest tag); Scope A
+  (read-only build) vs Scope B (Phase 2, gated OFF); evidence table; reviewer
+  shortlist (free: wagmi/viem GitHub Discussions; paid: Sigma Prime Frontend
+  App Review = best fit, Cure53, Doyensec, Trail of Bits; Code4rena/Sherlock
+  noted NOT a fit for a read-only frontend); reviewer-evaluation checklist;
+  outreach message. Lives in **Draft PR #83** together with the dep patch.
+- **Owner-only next steps (I prepare/guide, I do NOT execute):** merge PR #83 to
+  `main`; then start the review by posting the outreach (free wagmi/viem route
+  and/or emailing a paid reviewer). **No contacting anyone and no repo-access
+  grant without explicit owner approval.** No auto-merge, no deploy, no tag.
+
+### Evidence (this session, verified on a clean 0.5.8 working tree)
+| Check | Result |
+|---|---|
+| install `--frozen-lockfile` | PASS |
+| forbidden-pattern gate | PASS |
+| `pnpm audit` | PASS (0 vulnerabilities) |
+| unit tests (all packages) | **PASS — 199** |
+| `transactionsEnabled` every network | false (Sepolia/mainnet/unknown) |
+| tx modules present | tx-build · tx-flow · tx-state-machine · tx-simulation |
+| approve/revoke files | removed ✓ |
+| v0.5.5 immutable audit candidate | intact, untouched |
+
+### Standing invariants (unchanged, still in force)
+- `transactionsEnabled` stays **false** on every network; no signing, no tx
+  activation, no mainnet, until an INDEPENDENT external review.
+- No auto-merge, no deploy, no release-tag modification; no credential/secret/
+  repo-access sharing without explicit owner approval. Never describe the wallet
+  as unhackable or externally audited without evidence.
+- The GO/NO-GO from session 15 still holds: the three containment mechanisms
+  (per-chain gate · centralized `tx/` write surface + CI forbidden-gate ·
+  unreachable dead-code send path) all still hold.
 
 ## Session 15 — PHASE 2 TX MODULE (CODE-ONLY, GATED OFF) + PRE-CONNECTION SECURITY VERIFICATION (2026-11-26)
 
