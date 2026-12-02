@@ -15,6 +15,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- **Dependency security patch (2 advisories → 0) + external-review package
+  refreshed (STATUS: REVIEW; no functionality change).** Patched a fresh critical
+  `cross-spawn` (dev-only, via eslint) and high `ws` (via viem) through pnpm
+  overrides (`cross-spawn >=7.1.0`, `ws >=8.23.0`); `pnpm audit` back to **0**.
+  Rewrote `docs/reviews/REVIEWER_HANDOFF.md` for the current state: read-only vs
+  Phase 2 scope separation, security evidence (unit **199**, all gates green),
+  simulation / state-machine / gated-send summary, Gate 8 (reproducible builds)
+  status, remaining risks and untested paths, a **verified reviewer shortlist**
+  (free community + professional, with official source links) and a reviewer
+  evaluation checklist. External validation still pending — not audited.
 - **STATUS: REVIEW — simulation wired into the transaction lifecycle
   (`tx-state-machine`; no transactions enabled).** Added an explicit, optional
   `simulating` step to the pure state machine (design §9):

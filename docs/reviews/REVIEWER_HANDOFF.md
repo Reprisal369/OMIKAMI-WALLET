@@ -1,96 +1,214 @@
 # OMIKAMI WALLET — Reviewer handoff
 
-Everything needed to hand this release to an external security reviewer. This is
-the "send this" page; the depth lives in `SECURITY_AUDIT_SCOPE.md` and
-`docs/reviews/AUDIT_PACKAGE_v0.5.0.md`.
+STATUS: REVIEW — **external validation pending.** This wallet has **NOT** been
+externally audited and must not be described as audited or "secure/unhackable"
+until an independent review is complete and its findings are resolved. This is
+the "send this" page; depth lives in `SECURITY_AUDIT_SCOPE.md`,
+`docs/design/PHASE_2_TRANSACTIONS.md`, `THREAT_MODEL.md` and
+`docs/reviews/AUDIT_PACKAGE_v0.5.4.md`.
 
-## What to send the reviewer
+_Last updated: 2026-12-02._
+
+## 1. What to send the reviewer
 
 1. Repository: `https://github.com/Reprisal369/OMIKAMI-WALLET` (public, MIT).
-2. Release / tag: **`v0.5.7`** (read-only audit candidate: internal pre-audit
-   hardening + updated dependencies + pinned RPC egress).
-3. Audited product-code commit: `79a22b5710d2935443381e1c0c2523447882e000`
-   (tag `v0.5.7`).
+2. **Review base:** the latest `main` commit (confirm the exact SHA at send time
+   with `git rev-parse origin/main`). Product version in `package.json` is
+   **`0.5.8`** (unreleased/untagged — all Phase 2 read-only work sits on `main`
+   above tag `v0.5.7`). Reviewing `main` HEAD is recommended so the reviewer sees
+   the current read-only invariant **and** the Phase 2 modules together.
+3. The **immutable read-only audit candidate** `v0.5.5` (`1b1bbc2`) is preserved
+   and unmodified; it is the clean, minimal read-only snapshot if the reviewer
+   prefers a frozen baseline for the read-only-only scope.
 4. Live preview: `https://omikami-wallet.pages.dev` (read-only, Sepolia testnet).
-5. These docs: `SECURITY_AUDIT_SCOPE.md`, `docs/reviews/AUDIT_PACKAGE_v0.5.0.md`,
-   `docs/reviews/EXTERNAL_AUDIT_PREP.md`, and the internal pre-audit report
-   `docs/reviews/INTERNAL_PRE_AUDIT_v0.5.0.md` (findings + remediation applied in
-   v0.5.1).
+5. Key docs: `SECURITY_AUDIT_SCOPE.md`, `THREAT_MODEL.md`,
+   `docs/design/PHASE_2_TRANSACTIONS.md`, `docs/reviews/AUDIT_PACKAGE_v0.5.4.md`,
+   `docs/reviews/EXTERNAL_AUDIT_PREP.md`, `PROJECT_STATE.md`.
 
 No credentials, secrets, or test accounts are provided or needed — the reviewer
-uses their own injected wallet on Sepolia (the app never receives keys).
+uses their own injected wallet on Sepolia (the app never receives keys). **Do
+not grant repository write access or share secrets** — the repo is public and
+read-only review needs nothing more.
 
-## Ready-to-send outreach message
+## 2. Two scopes — please keep them separate
 
-> **Subject:** Security review request — OMIKAMI WALLET (read-only, testnet)
+**Scope A — the read-only wallet (shipped & live).** A non-custodial Ethereum
+wallet/DeFi dashboard on Sepolia testnet: balances, tokens, activity, allowances,
+a transfer *preview*, and a read-only pre-flight simulation. It holds no keys,
+signs nothing, and has no reachable path to move funds.
+
+**Scope B — the Phase 2 transaction architecture (code-present, GATED OFF).**
+Since `v0.5.5` a full transaction pipeline was written **in code only, disabled
+on every network**. `transactionsEnabled` is `false` for Sepolia, mainnet and
+any unknown chain (`packages/chain-config`); no wallet hook is connected; the one
+wallet-write entry point is unreachable dead code. Scope B is a **design + code
+review of the plan and its containment**, not a live transaction surface.
+
+## 3. Security-relevant changes since v0.5.5 (Scope B summary)
+All pure, unit-tested, `@omikami/security` unless noted; all gated off.
+- **`tx-build`** — builds the single immutable `TxRequest` and decodes it from
+  its own bytes; `assertShownEqualsSigned` is the P3 guarantee ("what you see is
+  what would be signed"); refuses non-`transfer`/garbage calldata (no blind
+  signing).
+- **`tx-flow`** — safe error taxonomy; wrong-network gate (P5); `buildVerifiedSend`;
+  the master write gate `assertTransactionsEnabled` + `TransactionsDisabledError`.
+- **`tx-state-machine`** — pure lifecycle: idle → building → previewing →
+  **simulating** → awaiting-signature → pending → confirmed|failed|replaced|dropped;
+  every failure is safe; mis-ordered calls are no-ops; a signature cannot be
+  requested mid-simulation.
+- **`tx-simulation`** — read-only pre-flight (gas-estimate / `eth_call`) detecting
+  whether a tx would revert; verdicts passed/warning/revert/unverified/unavailable;
+  **never reports "safe"**; **does not compute balance deltas** (documented
+  limitation — no tracing service added); fails closed on any uncertainty.
+- **Write-surface boundary** `apps/web/src/lib/tx/send.ts` — the ONLY place a
+  wallet write (`sendTransaction`) may live; guarded by `assertTransactionsEnabled`
+  (always throws in this build); imported nowhere (dead code).
+- **Forbidden-pattern CI gate** narrowed so only `sendTransaction`, only under
+  `apps/web/src/lib/tx/`, is exempt; all hooks/`writeContract`/signing/`switchChain`
+  are forbidden everywhere, enforced at build time (probe-verified).
+- UI: the Transfer-preview panel shows the decoded request + advisory simulation
+  verdict — display only, no send control, no new egress.
+
+## 4. Security evidence (verified 2026-12-02 on `main`-equivalent)
+
+| Gate | Result |
+|---|---|
+| install `--frozen-lockfile` · lint · typecheck · typecheck:e2e | PASS |
+| forbidden-pattern (+ out-of-`tx/` probes) · secret gate | PASS |
+| `pnpm audit` | **PASS — 0** (after overriding `cross-spawn >=7.1.0`, `ws >=8.23.0`; see §7) |
+| build (Next static export) · bundle (31 files, **0 unknown hosts**, 0 sourcemaps) · csp | PASS |
+| unit tests | **PASS — 199** (security 174 · apps/web 5 · chain-config 7 · token-registry 13) |
+| Playwright e2e (desktop + mobile; incl. SEC-1..4, SIM-1) | PASS **in CI** (no browser in the dev sandbox → SKIP locally) |
+| **Verified:** `transactionsEnabled` false on every network; no reachable signing path; mainnet blocked; no write API outside `tx/`. |
+
+## 5. What we ask the reviewer to deliver
+1. An explicit statement on whether the **read-only invariant** holds (Scope A):
+   any reachable path that could sign or move funds?
+2. An assessment of the **Phase 2 containment** (Scope B): is the gated write
+   surface + `transactionsEnabled` + forbidden-gate design sound; could the gate
+   be bypassed; is the simulation honest (never "safe", fails closed)?
+3. Feedback on the **Phase 2 design** (`PHASE_2_TRANSACTIONS.md`): P1–P11/P6,
+   the P3 shown-equals-signed guarantee, the open questions in §11.
+4. Findings by severity (critical/high/medium/low/info) with file+line and repro.
+5. A go / no-go recommendation for connecting the wallet hook and, separately,
+   for enabling testnet transactions.
+Beyond that: input handling (address poisoning, RPC-URL validation), untrusted
+on-chain data rendering, supply chain, CSP/headers.
+
+## 6. Remaining risks, untested paths & open decisions (be honest with the reviewer)
+- **No external review has happened yet** — all prior assessments are internal.
+- **Untested at runtime:** the single `sendTransaction` line in `tx/send.ts` (the
+  pure gate around it is unit-tested; apps/web has no wallet to exercise the real
+  call). When the hook is connected, add an e2e proving the connected path still
+  refuses while disabled.
+- **Simulation limitation:** no balance-change deltas / token-transfer effects are
+  computed (needs tracing infra; deliberately not added). It answers executability
+  + an advisory gas estimate only.
+- **Open design decisions (`PHASE_2_TRANSACTIONS.md` §11):** Permit2 yes/no;
+  swaps in-house vs external; simulation local-only vs 3rd-party; fee display;
+  connector scope; batching/AA.
+- **Cross-provider conflict detection** is reduced to fail-closed; full
+  multi-provider cross-check is future work.
+
+## 7. Gate 8 — reproducible builds (status: OPEN / deferred)
+Two independent clean builds are **not yet byte-identical**: Next 16 Turbopack
+static export does not fully honour a pinned `generateBuildId` (a random static
+dir persists). `generateBuildId` is in place (forward-compatible); a release-hash
+script exists (`pnpm release:hash`). Documented as a **pre-mainnet** item in
+`RELEASE_CHECKLIST.md`; not required for a read-only review but relevant to the
+"verify a published build is untampered" guarantee. **Dependency note:** a fresh
+critical/high advisory pair (`cross-spawn`, `ws` via viem) was patched via pnpm
+overrides on 2026-12-02 so the review base is clean (`pnpm audit` 0).
+
+## 8. Reviewer shortlist (verified relevance + official links)
+
+**Free / community (best-effort; not a formal audit, no liability, variable depth)**
+- **wagmi + viem GitHub Discussions** — the exact libraries this app is built on;
+  good for "extra eyes" and best-practice feedback.
+  https://github.com/wevm/wagmi/discussions · https://github.com/wevm/viem/discussions
+- A **security-minded peer** with dApp/front-end experience (independent of this repo).
+- Note: **Code4rena** (https://code4rena.com/how-it-works) and **Sherlock**
+  (https://sherlock.xyz) are competitive *smart-contract* audit contests funded by
+  a sponsor prize pool (typically tens of thousands USD+); Sherlock's contest
+  product is marked deprecated in favour of its Audit Engine. **Not a fit** for a
+  read-only front-end with no contracts and no funds.
+
+**Professional / paid (verified to do web3 front-end / dApp client security)**
+- **Sigma Prime — Frontend Application Reviews** *(closest fit)*: explicitly covers
+  dApp frontends, wallet integrations, signing flows and **transaction construction**
+  (contract addresses, chain IDs, calldata, approval amounts, signing prompts).
+  https://sigmaprime.io/services/frontend-web-application-review/ · public reports:
+  https://github.com/sigp/public-audits
+- **Cure53**: extensive wallet / dApp-frontend / browser-extension / MetaMask-Snap
+  pentest + code-audit track record. https://cure53.de
+- **Doyensec**: web3 wallet reviews incl. Zeal wallet (frontend + extension) and
+  Brave Wallet. https://doyensec.com
+- **Trail of Bits — Application Security** (web & API) and **Blockchain**
+  (incl. off-chain / early-stage). https://trailofbits.com/services/application-security/
+  (Verify frontend scope directly; they list a Uniswap browser-extension review.)
+
+Always confirm each firm's current scope, availability and pricing on their own
+site — figures and offerings change.
+
+## 9. Reviewer evaluation checklist
+- **Independence:** not a contributor to this repo; no conflict of interest;
+  willing to state independence in writing.
+- **Qualifications:** demonstrable **client-side web3 / dApp** app-sec work (public
+  reports, references) — not smart-contract-only.
+- **Scope:** read-only invariant + Phase 2 containment + Phase 2 design; input
+  handling, untrusted-data rendering, supply chain, CSP/headers, build/deploy.
+- **Deliverables:** findings by severity with file+line + repro; explicit
+  read-only-invariant statement; go/no-go for the transaction phase; a re-test
+  after fixes.
+- **Pricing & terms:** fixed quote or day-rate + estimated days; what a re-test
+  costs; report confidentiality/publication terms; NDA if required.
+- **Logistics:** everything is public & read-only — **no repo write access, no
+  secrets** to hand over.
+
+## 10. Ready-to-send outreach message (signed Reprisal)
+
+> **Subject:** Independent security review request — OMIKAMI WALLET (read-only, Sepolia testnet)
 >
 > Hi [name],
 >
 > I'm looking for an independent security review of a small, open-source project
 > before it grows further. OMIKAMI WALLET is a **non-custodial, read-only**
-> Ethereum wallet & DeFi dashboard, currently on the Sepolia **testnet**. It
-> reads balances, tokens, activity, and allowances, and shows a transfer
-> *preview* — it holds no keys, signs nothing, and has no transaction, approval,
-> swap, bridge, staking, or mainnet functionality yet. That comes only after this
-> review.
+> Ethereum wallet & DeFi dashboard on the **Sepolia testnet**. It reads balances,
+> tokens, activity and allowances and shows a transfer *preview* with a read-only
+> pre-flight simulation. It holds no keys, signs nothing, and has **no reachable
+> transaction, approval, swap or mainnet path** — a full transaction pipeline
+> exists in code but is **disabled on every network** (`transactionsEnabled` is
+> false; the one wallet-write entry point is unreachable, enforced by a CI gate).
+> Enabling it is gated on this review.
 >
-> The codebase is small (a pnpm monorepo; the security-critical logic is a set of
-> pure, unit-tested functions), fully typed, and every check runs in CI. I've
-> prepared a complete audit package so you can start immediately.
+> The codebase is a small, fully-typed pnpm monorepo; the security-critical logic
+> is a set of pure, unit-tested functions (199 unit tests), and every check runs
+> in CI (lint, typecheck, forbidden-API gate, secret scan, CodeQL, bundle-egress
+> allowlist, `pnpm audit` 0, Playwright on desktop + mobile).
 >
-> - Repo: https://github.com/Reprisal369/OMIKAMI-WALLET
-> - Release/tag to review: `v0.5.7`
+> - Repo (public, MIT): https://github.com/Reprisal369/OMIKAMI-WALLET
+> - Review base: latest `main` (I'll confirm the exact commit)
 > - Live preview: https://omikami-wallet.pages.dev
-> - Scope + evidence: `SECURITY_AUDIT_SCOPE.md` and
->   `docs/reviews/AUDIT_PACKAGE_v0.5.0.md` in the repo
+> - Scope + evidence: `SECURITY_AUDIT_SCOPE.md`, `THREAT_MODEL.md`,
+>   `docs/design/PHASE_2_TRANSACTIONS.md`, `docs/reviews/REVIEWER_HANDOFF.md`
 >
-> The core question I'd like answered: **does the read-only invariant truly
-> hold** — is there any reachable path that could sign or move funds? Beyond that,
-> anything on input handling (address poisoning, RPC-URL validation), untrusted
-> on-chain data rendering, supply chain, and the CSP/headers is very welcome.
+> The questions I care about most: **(1)** does the read-only invariant truly hold
+> — is there any reachable path that could sign or move funds? **(2)** is the
+> containment of the disabled transaction architecture sound? Feedback on input
+> handling (address poisoning, RPC-URL validation), untrusted on-chain data
+> rendering, supply chain and the CSP/headers is very welcome. No credentials are
+> needed — you'd use your own wallet on Sepolia, and nothing can move real funds.
 >
-> Could you share your availability, approach, and a rough quote? Happy to hop on
-> a call.
+> Could you share your availability, approach and a rough quote (or, for a
+> community review, any time you can spare)? Happy to hop on a call.
 >
 > Thanks,
-> [your name]
+> Reprisal
 
-## What we ask the reviewer to deliver
-
-- Findings by severity (critical / high / medium / low / info), each with
-  file + line references and reproduction steps.
-- An explicit statement on whether the **read-only invariant** holds.
-- A go / no-go recommendation for beginning the transaction phase.
-
-## Engagement notes
-
-- **Read-only, testnet-only.** Nothing the reviewer does can move real funds.
-- **Reproduction** and a manual Sepolia test procedure are in
-  `docs/reviews/AUDIT_PACKAGE_v0.5.0.md` (§10–11).
-- **Highest-risk files** to focus on are listed there (§13) — start with
-  `apps/web/src/lib/wagmi.ts`, `packages/chain-config`, `packages/security/src/rpc.ts`.
-- **Point of contact / responsible disclosure:** see `SECURITY.md`.
-- Suggested scope size: a focused few-day review; the code surface is small by
-  design.
-
-## How to choose a reviewer (if you don't have one yet)
-
-Look for demonstrable experience with **web3 front-ends / dApp client security**
-(not only smart-contract auditing — there are no first-party contracts here) and
-general application security (CSP, supply chain, input handling). Reasonable
-routes:
-
-- Independent application-security researchers with wallet/dApp track records.
-- Boutique app-sec firms that list web3 front-end work.
-- A scoped engagement via a reputable bug-bounty / audit marketplace.
-
-Ask any candidate for prior public reports, references, and whether they cover
-**client-side** app security specifically. Verify independence (not a contributor
-to this repo).
-
-## After the review
-
+## 11. After the review
 1. Triage findings; fix criticals/highs via the normal PR + CI flow.
-2. Re-run the full suite; cut a new tag (e.g. `v0.5.1`).
-3. Only then revisit the roadmap's transaction phase — behind its own threat
-   model and, if it introduces contracts, a separate smart-contract audit.
+2. Re-run the full suite; cut a new immutable tag for the reviewed, fixed state.
+3. Only then revisit the transaction phase — behind its own Phase-2 threat-model
+   sign-off and, before mainnet, a separate paid audit + the `MAINNET_CHECKLIST.md`
+   gates. Never describe the wallet as audited/secure until a completed review and
+   resolved findings support it.
