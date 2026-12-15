@@ -15,17 +15,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- **STATUS: REVIEW — pure ERC-20 approve/revoke construction (`@omikami/security`
-  `tx-approve`, Stage 2.2; no transactions enabled).** `buildApproveTx` /
-  `buildRevokeTx` build the immutable `approve(spender, amount)` request (revoke =
-  `approve(spender, 0)` — the highest-value user protection, wiring onto the
-  read-only allowance dashboard); `decodeApproveTx` reads it back from its own
-  bytes and refuses non-`approve`/garbage/native-value calldata (P2);
-  `assertApproveShownEqualsSigned` is the P3 guarantee; `classifyApproveRisk`
-  never says "safe" — revoke is protective, **unlimited is the loudest warning**,
-  exact-amount to a verified spender is the lowest shown. Reuses the existing
-  `isUnlimitedAllowance` threshold. Pure, no wallet APIs; new unit tests.
-  `transactionsEnabled` stays false.
+- **Removed the premature ERC-20 approve/revoke *construction* module
+  (`@omikami/security` `tx-approve`) and its tests (STATUS: REVIEW).** That was a
+  Stage-2.2 *write* feature built ahead of its place in the roadmap: the first
+  write release is send-only by design (§8), and no signing/transaction path
+  belongs in the tree before the external review. The read-only allowance
+  *detection* (`allowance.ts` — surfacing approvals and flagging unlimited/risky
+  ones) is unaffected and stays; a revoke *action* can return as Stage 2.2 after
+  send, post-review. Unit count returns to **199**. `transactionsEnabled` stays
+  false everywhere.
+- **Gate 8 (reproducible builds) — largely resolved (STATUS: REVIEW; docs only).**
+  Two independent clean builds on the pinned toolchain (Node 22, pnpm 10.34.5,
+  `--frozen-lockfile`) are now byte-identical (manifest SHA-256 `34a18454…b59c8`,
+  29 files); the static dir is the deterministic `omikami-<version>` and no host
+  paths leak. Added `docs/reviews/REPRODUCIBLE_BUILD.md`; updated
+  `RELEASE_CHECKLIST.md` and `REVIEWER_HANDOFF.md`. Still open before mainnet:
+  cross-OS/arch confirmation.
 - **Dependency security patch (2 advisories → 0) + external-review package
   refreshed (STATUS: REVIEW; no functionality change).** Patched a fresh critical
   `cross-spawn` (dev-only, via eslint) and high `ws` (via viem) through pnpm

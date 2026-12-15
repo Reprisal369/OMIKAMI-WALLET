@@ -110,15 +110,22 @@ on-chain data rendering, supply chain, CSP/headers.
 - **Cross-provider conflict detection** is reduced to fail-closed; full
   multi-provider cross-check is future work.
 
-## 7. Gate 8 — reproducible builds (status: OPEN / deferred)
-Two independent clean builds are **not yet byte-identical**: Next 16 Turbopack
-static export does not fully honour a pinned `generateBuildId` (a random static
-dir persists). `generateBuildId` is in place (forward-compatible); a release-hash
-script exists (`pnpm release:hash`). Documented as a **pre-mainnet** item in
-`RELEASE_CHECKLIST.md`; not required for a read-only review but relevant to the
-"verify a published build is untampered" guarantee. **Dependency note:** a fresh
-critical/high advisory pair (`cross-spawn`, `ws` via viem) was patched via pnpm
-overrides on 2026-12-02 so the review base is clean (`pnpm audit` 0).
+## 7. Gate 8 — reproducible builds (status: LARGELY RESOLVED; see REPRODUCIBLE_BUILD.md)
+Two independent clean builds on the pinned toolchain (Node 22, pnpm 10.34.5,
+`--frozen-lockfile`) are now **byte-identical**. As of Next 16.5 the static
+export honours a deterministic build id — the static dir is
+`_next/static/omikami-<version>` (e.g. `omikami-0.5.8`), not a random hash — and
+no build-host paths leak into the output. 2026-12-15 evidence: both builds gave
+manifest SHA-256 `34a18454…b59c8` over 29 files (`pnpm release:hash`). The SBOM
+(194 deps, all permissive licenses) and release manifest are git-ignored
+generated artifacts; regenerate with `pnpm sbom` / `pnpm release:hash`. Full
+method, repro steps and honest caveats are in
+`docs/reviews/REPRODUCIBLE_BUILD.md`. **Still open before mainnet:** independent
+confirmation of byte-identical reproduction on a DIFFERENT OS/arch (a second CI
+runner or the reviewer's machine). **Dependency note:** a fresh critical/high
+advisory pair (`cross-spawn`, `ws` via viem) was patched via pnpm overrides on
+2026-12-02, and a low minimatch advisory via the eslint 10.16 bump on 2026-12-13,
+so the review base is clean (`pnpm audit` 0).
 
 ## 8. Reviewer shortlist (verified relevance + official links)
 
