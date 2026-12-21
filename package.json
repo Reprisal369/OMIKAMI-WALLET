@@ -23,10 +23,10 @@
     "release:hash": "node scripts/release-hash.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
-    "@types/node": "26.6.11",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
     "eslint": "10.16.0",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
     "vitest": "4.1.12"
